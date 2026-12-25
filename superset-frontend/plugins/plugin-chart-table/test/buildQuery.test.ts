@@ -1361,6 +1361,83 @@ test('cachedBuildQuery resets from a caller cache without calling the caller set
   expect(setDataMask).not.toHaveBeenCalled();
 });
 
+test('cachedBuildQuery moves the pager to the first page when an external filter changes', () => {
+  const setDataMask = jest.fn();
+  const hooks = { setDataMask, setCachedChanges: jest.fn() };
+  const ownState = { ...thirdPage.ownState, searchColumn: 'category' };
+  const build = cachedBuildQuery();
+
+  // First load on a restored page, then a refresh with the same filters.
+  build(pagedFormData('a'), { ownState, hooks });
+  const refreshed = build(pagedFormData('a'), { ownState, hooks });
+  expect(refreshed.queries[0].row_offset).toBe(20);
+  expect(setDataMask).not.toHaveBeenCalled();
+
+  const filtered = build(pagedFormData('b'), { ownState, hooks });
+  expect(filtered.queries[0].row_offset).toBe(0);
+  expect(setDataMask).toHaveBeenCalledTimes(1);
+  const [[dataMask]] = setDataMask.mock.calls;
+  expect(dataMask).toEqual({ ownState: { ...ownState, currentPage: 0 } });
+
+  // The own state update runs the query again, which must not reset again.
+  const rerun = build(pagedFormData('b'), { ...dataMask, hooks });
+  expect(rerun.queries[0]).toEqual(filtered.queries[0]);
+  expect(setDataMask).toHaveBeenCalledTimes(1);
+
+  // Paging within the new filter still works.
+  const nextPage = build(pagedFormData('b'), {
+    ownState: { ...ownState, currentPage: 1 },
+    hooks,
+  });
+  expect(nextPage.queries[0].row_offset).toBe(10);
+  expect(setDataMask).toHaveBeenCalledTimes(1);
+});
+
+test.each([{}, { currentPage: 0, pageSize: 10 }])(
+  'cachedBuildQuery leaves own state alone when a filter changes on the first page (%j)',
+  ownState => {
+    const setDataMask = jest.fn();
+    const hooks = { setDataMask, setCachedChanges: jest.fn() };
+    const build = cachedBuildQuery();
+
+    build(pagedFormData('a'), { ownState, hooks });
+    build(pagedFormData('b'), { ownState, hooks });
+
+    expect(setDataMask).not.toHaveBeenCalled();
+  },
+);
+
+test('cachedBuildQuery keeps the page while searching and paging', () => {
+  const setDataMask = jest.fn();
+  const hooks = { setDataMask, setCachedChanges: jest.fn() };
+  const search = { searchColumn: 'category', searchText: 'x', pageSize: 10 };
+  const build = cachedBuildQuery();
+
+  [0, 1, 2].forEach(currentPage => {
+    const { queries } = build(pagedFormData('a'), {
+      ownState: { ...search, currentPage },
+      hooks,
+    });
+    expect(queries[0].row_offset).toBe(currentPage * 10);
+  });
+
+  expect(setDataMask).not.toHaveBeenCalled();
+});
+
+test('cachedBuildQuery tracks the filters of each chart separately', () => {
+  const setDataMask = jest.fn();
+  const hooks = { setDataMask, setCachedChanges: jest.fn() };
+  const build = cachedBuildQuery();
+  const other = { ...pagedFormData('b'), slice_id: 202 };
+
+  build(pagedFormData('a'), { ...thirdPage, hooks });
+  build(other, { ...thirdPage, hooks });
+  const { queries } = build(pagedFormData('a'), { ...thirdPage, hooks });
+
+  expect(queries[0].row_offset).toBe(20);
+  expect(setDataMask).not.toHaveBeenCalled();
+});
+
 const pagedPercentFormData = {
   query_mode: QueryMode.Aggregate,
   groupby: ['state'],

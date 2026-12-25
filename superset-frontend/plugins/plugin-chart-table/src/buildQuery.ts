@@ -333,14 +333,18 @@ export const buildQuery: BuildQuery<TableChartFormData> = (
         row_offset: 0,
         row_limit: firstPageRowLimit,
       };
-      const modifiedOwnState = {
-        ...options?.ownState,
-        currentPage: 0,
-        // Persist the user-selected page size, not the per-request row_limit,
-        // which may be capped to the remaining rows on the last page.
-        pageSize,
-      };
-      updateTableOwnState(options?.hooks?.setDataMask, modifiedOwnState);
+      // Updating own state runs the query again, so only do it when the pager
+      // has to move.
+      if (Number(ownState.currentPage) > 0) {
+        const modifiedOwnState = {
+          ...options?.ownState,
+          currentPage: 0,
+          // Persist the user-selected page size, not the per-request row_limit,
+          // which may be capped to the remaining rows on the last page.
+          pageSize,
+        };
+        updateTableOwnState(options?.hooks?.setDataMask, modifiedOwnState);
+      }
     }
 
     // Because we use same buildQuery for all table on the page we need split them by id
@@ -533,7 +537,10 @@ export const cachedBuildQuery = (): BuildQuery<TableChartFormData> => {
         ownState: options?.ownState ?? {},
         hooks: {
           ...options?.hooks,
-          setDataMask: () => {},
+          // A caller with its own cache only wants the query, so the chart's
+          // own state is left alone.
+          setDataMask:
+            (!callerCachedChanges && options?.hooks?.setDataMask) || (() => {}),
           setCachedChanges: callerCachedChanges ? () => {} : setCachedChanges,
         },
       },
